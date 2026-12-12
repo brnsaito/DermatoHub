@@ -29,13 +29,15 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Instalar SDK 35
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Verificar SDK 35 pré-instalado
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - name: Compilar APKs e executar testes unitários
         run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :test-provider:assembleDebug
       - name: Liberar KVM para o emulador
@@ -87,7 +89,6 @@ jobs:
           tag=v0.1.0-alpha.1
           apk=DermatoHub-$tag-debug.apk
           sdk_tools="$ANDROID_HOME/build-tools/35.0.0"
-          sdkmanager 'build-tools;35.0.0'
           mv app-debug.apk "$apk"
           "$sdk_tools/apksigner" verify "$apk"
           "$sdk_tools/aapt" dump badging "$apk" > badging.txt
