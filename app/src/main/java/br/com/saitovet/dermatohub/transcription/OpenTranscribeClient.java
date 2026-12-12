@@ -34,7 +34,7 @@ public final class OpenTranscribeClient implements ServiceConnection {
     private final long idleTimeoutMillis;
 
     public interface Listener {
-        void onReady(String engine, String version);
+        void onReady(TranscriberCapabilities capabilities);
         void onSegment(long startMs, long endMs, String text);
         void onProgress(String text);
         void onResult(String text);
@@ -86,6 +86,10 @@ public final class OpenTranscribeClient implements ServiceConnection {
         request.fileName = fileName;
         request.mimeType = mimeType;
         request.languageHint = language;
+        inspect(provider);
+    }
+
+    public void inspect(Provider provider) {
         try {
             Intent intent = new Intent(ACTION).setComponent(provider.component());
             bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE);
@@ -106,7 +110,18 @@ public final class OpenTranscribeClient implements ServiceConnection {
     private void submit(ITranscriptionService service) {
         try {
             TranscriberCapabilities capabilities = service.getCapabilities();
-            if (capabilities == null || capabilities.contractVersion < 1) {
+            if (capabilities == null) {
+                main.post(() -> fail("O serviço não oferece Open Transcribe compatível."));
+                return;
+            }
+            if (finished) return;
+            main.post(() -> {
+                if (finished) return;
+                if (request == null) finish(false);
+                listener.onReady(capabilities);
+            });
+            if (request == null) return;
+            if (capabilities.contractVersion < 1) {
                 main.post(() -> fail("O serviço não oferece Open Transcribe compatível."));
                 return;
             }
@@ -115,9 +130,6 @@ public final class OpenTranscribeClient implements ServiceConnection {
                 return;
             }
             if (finished) return;
-            main.post(() -> {
-                if (!finished) listener.onReady(capabilities.engineId, capabilities.engineVersion);
-            });
             descriptor = context.getContentResolver().openFileDescriptor(audio, "r");
             if (descriptor == null) {
                 main.post(() -> fail("Não foi possível abrir o áudio."));
@@ -132,7 +144,8 @@ public final class OpenTranscribeClient implements ServiceConnection {
                 else resetTimeout(idleTimeoutMillis);
             });
         } catch (Exception error) {
-            main.post(() -> fail("Falha ao enviar o áudio ao transcritor (" +
+            String operation = request == null ? "consultar o transcritor" : "enviar o áudio ao transcritor";
+            main.post(() -> fail("Falha ao " + operation + " (" +
                     error.getClass().getSimpleName() + ")."));
         }
     }

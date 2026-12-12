@@ -25,7 +25,8 @@ data class TranscriptionRun(
     @PrimaryKey val id: String, val consultationId: String, val createdAt: Long,
     val provider: String, val providerIdentity: String, val stage: Stage, val startedAt: Long? = null,
     val finishedAt: Long? = null, val engine: String? = null, val engineVersion: String? = null,
-    val raw: String? = null, val partial: String? = null, val edited: String? = null, val error: String? = null
+    val raw: String? = null, val partial: String? = null, val edited: String? = null, val error: String? = null,
+    val contractVersion: Int? = null, val processingMs: Long? = null, val modelReady: Boolean? = null
 )
 
 @Entity(
@@ -66,5 +67,6 @@ interface Store {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [Consultation::class, TranscriptionRun::class, TranscriptSegment::class], version = 1)
+@Database(entities = [Consultation::class, TranscriptionRun::class, TranscriptSegment::class], version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)])
 abstract class HubDatabase : RoomDatabase() { abstract fun store(): Store }

@@ -2,6 +2,7 @@ package br.com.saitovet.dermatohub.workflow
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.room.withTransaction
 import br.com.saitovet.dermatohub.data.*
 import br.com.saitovet.dermatohub.domain.*
@@ -41,6 +42,7 @@ class HubWorkflow(
 
     private class Active(var run: TranscriptionRun, val consultation: Consultation) {
         var cancellation: Cancellation? = null
+        val startedElapsed = SystemClock.elapsedRealtime()
         var segmentPosition = 0
     }
 
@@ -131,8 +133,9 @@ class HubWorkflow(
     }
 
     private fun callbacks(current: Active) = object : TranscriptListener {
-        override fun ready(engine: String?, version: String?) = onActive(current) {
-            current.run = current.run.copy(engine = engine, engineVersion = version)
+        override fun ready(capabilities: ProviderCapabilities) = onActive(current) {
+            current.run = current.run.copy(engine = capabilities.engine, engineVersion = capabilities.engineVersion,
+                contractVersion = capabilities.contractVersion, modelReady = capabilities.modelReady)
             store.update(current.run)
         }
         override fun progress(text: String) = onActive(current) {
@@ -155,7 +158,8 @@ class HubWorkflow(
     private suspend fun settle(current: Active, stage: Stage, text: String?, error: String?) {
         database.withTransaction {
             store.update(current.run.copy(stage = stage, raw = text, error = error,
-                finishedAt = System.currentTimeMillis()))
+                finishedAt = System.currentTimeMillis(),
+                processingMs = SystemClock.elapsedRealtime() - current.startedElapsed))
             store.update(current.consultation.copy(stage = stage, error = error))
         }
         active = null

@@ -7,6 +7,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +32,18 @@ class OpenTranscribeIpcTest {
                 "error:O transcritor não conseguiu decodificar este áudio."), it)
         }
 
+    @Test fun inspectsProviderWithoutSendingAudio() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        withContext(Dispatchers.Main) {
+            val gateway = ScribGateway(context)
+            val provider = gateway.discover().single { it.packageName == "br.com.saitovet.dermatohub.testprovider" }
+            val reported = gateway.inspect(provider)
+            assertEquals(5, reported.contractVersion)
+            assertEquals("fake-instrumentation", reported.engine)
+            assertTrue(reported.modelReady)
+        }
+    }
+
     private fun exchange(input: ByteArray, provider: String = "FakeOpenTranscribeService",
                          verify: (List<String>) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -43,7 +58,7 @@ class OpenTranscribeIpcTest {
                     ComponentName("br.com.saitovet.dermatohub.testprovider", "br.com.saitovet.dermatohub.transcription.$provider"),
                     "Fake de instrumentação")
                 client = OpenTranscribeClient(context, 10_000, object : OpenTranscribeClient.Listener {
-                    override fun onReady(engine: String?, version: String?) { events += "ready:$engine" }
+                    override fun onReady(capabilities: org.opentranscribe.api.TranscriberCapabilities) { events += "ready:${capabilities.engineId}" }
                     override fun onProgress(text: String) { events += "progress:$text" }
                     override fun onSegment(startMs: Long, endMs: Long, text: String) {
                         events += "segment:$startMs:$endMs:$text"

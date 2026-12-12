@@ -51,13 +51,17 @@ class HubWorkflowTest {
             val hub = withContext(Dispatchers.Main) { HubWorkflow(context, database, audio, provider) }
             withContext(Dispatchers.Main) {
                 hub.enqueue(item.id, provider.engine)
-                provider.listener.ready("fake", "1")
+                provider.listener.ready(ProviderCapabilities(5, "fake", "1", true))
                 provider.listener.progress("Áudio")
                 provider.listener.segment(Segment(0, 1_000, RAW))
                 provider.listener.result(RAW)
             }
             val run = withTimeout(10_000) { hub.runs.first { it.singleOrNull()?.stage == Stage.COMPLETE }.single() }
             assertEquals(RAW, run.raw)
+            assertEquals(5, run.contractVersion)
+            assertEquals("fake", run.engine)
+            assertEquals(true, run.modelReady)
+            assertTrue(checkNotNull(run.processingMs) >= 0)
             assertEquals(RAW, hub.segments.first().single().text)
             hub.edit(run.id, "Edição explícita.")
             val edited = hub.runs.first().single()
@@ -73,6 +77,7 @@ class HubWorkflowTest {
         val engine = Transcriber("fake", "Fake", "test", "test")
         lateinit var listener: TranscriptListener
         override fun discover() = listOf(engine)
+        override suspend fun inspect(provider: Transcriber) = ProviderCapabilities(5, "fake", "1", true)
         override fun start(provider: Transcriber, audio: AudioInput, idleTimeoutMillis: Long, listener: TranscriptListener): Cancellation {
             this.listener = listener
             return Cancellation {}

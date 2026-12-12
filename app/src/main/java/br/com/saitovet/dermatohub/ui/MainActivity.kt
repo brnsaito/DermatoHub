@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.saitovet.dermatohub.HubApp
 import br.com.saitovet.dermatohub.data.*
+import br.com.saitovet.dermatohub.domain.ProviderCapabilities
 import br.com.saitovet.dermatohub.domain.Transcriber
 import br.com.saitovet.dermatohub.export.TranscriptExport
 import br.com.saitovet.dermatohub.recording.RecordingService
@@ -372,10 +373,20 @@ class MainActivity : ComponentActivity() {
         runs.forEach { run ->
             key(run.id) {
                 Text(date(run.createdAt) + " · " + run.stage.title, style = MaterialTheme.typography.titleMedium)
-                Text(run.provider.substringBefore('/'))
-                listOfNotNull(run.engine, run.engineVersion).takeIf { it.isNotEmpty() }
-                    ?.let { Text(it.joinToString(" · ")) }
-                run.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                var diagnostics by remember { mutableStateOf(false) }
+                TextButton(onClick = { diagnostics = !diagnostics }) {
+                    Text(if (diagnostics) "Ocultar diagnóstico" else "Ver diagnóstico")
+                }
+                if (diagnostics) {
+                    Text("Provedor: ${run.provider.substringBefore('/')}")
+                    CapabilityDetails(run.contractVersion, run.engine, run.engineVersion, run.modelReady)
+                    Text("Duração do áudio: ${item.durationMs?.let(::formatDuration) ?: "indisponível"}")
+                    val duration = run.processingMs?.let { "%.3f s".format(Locale.forLanguageTag("pt-BR"), it / 1000.0) }
+                    Text("Tempo de processamento: ${duration ?: "indisponível"}")
+                    Text(run.error?.let { "Erro: $it" } ?: "Sem erro registrado")
+                } else {
+                    run.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
                 val raw = run.raw
                 if (raw != null) {
                     Text("Texto bruto", style = MaterialTheme.typography.labelLarge)
@@ -476,9 +487,36 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun CapabilityDetails(contract: Int?, engine: String?, engineVersion: String?, modelReady: Boolean?) {
+        Text("Contrato AIDL: ${contract ?: "não informado"}")
+        Text("Motor informado: ${listOfNotNull(engine, engineVersion).joinToString(" · ").ifBlank { "não informado" }}")
+        val model = when (modelReady) {
+            true -> "pronto"
+            false -> "indisponível"
+            null -> "não informado"
+        }
+        Text("Modelo: $model")
+    }
+
+    @Composable
     private fun Settings() {
         val preferences = hub.settings
         var providers by remember { mutableStateOf(hub.provider.discover()) }
+        var inspection by remember { mutableStateOf<Transcriber?>(null) }
+        var inspectionResult by remember { mutableStateOf<ProviderCapabilities?>(null) }
+        var inspectionError by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(inspection) {
+            inspectionResult = null
+            inspectionError = null
+            val selected = inspection ?: return@LaunchedEffect
+            try {
+                inspectionResult = hub.provider.inspect(selected)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                inspectionError = error.message ?: "Falha ao consultar o transcritor."
+            }
+        }
         var retention by rememberSaveable { mutableStateOf(preferences.getInt("retentionDays", 0).toString()) }
         var timeout by rememberSaveable { mutableStateOf(preferences.getInt("idleMinutes", 15).toString()) }
         var confirmRetention by remember { mutableStateOf<Int?>(null) }
@@ -486,6 +524,7 @@ class MainActivity : ComponentActivity() {
         if (providers.isEmpty()) Text("Nenhum provedor Open Transcribe encontrado.")
         providers.forEach { provider ->
             Text(provider.label)
+            TextButton(onClick = { inspection = provider }) { Text("Diagnosticar provedor") }
             TextButton(onClick = {
                 val launch = packageManager.getLaunchIntentForPackage(provider.packageName)
                 if (launch == null) feedback.value = "Abra o aplicativo pela tela inicial do Android."
@@ -495,6 +534,24 @@ class MainActivity : ComponentActivity() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { providers = hub.provider.discover() }) { Text("Atualizar lista") }
             TextButton(onClick = { openLink(Uri.parse(SCRIB_DOWNLOAD)) }) { Text("Instalar Scrib") }
+        }
+        inspection?.let { selected ->
+            AlertDialog(onDismissRequest = { inspection = null },
+                title = { Text("Diagnóstico do transcritor") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(selected.label)
+                        val result = inspectionResult
+                        val failure = inspectionError
+                        when {
+                            result != null -> CapabilityDetails(result.contractVersion, result.engine,
+                                result.engineVersion, result.modelReady)
+                            failure != null -> Text(failure, color = MaterialTheme.colorScheme.error)
+                            else -> Text("Consultando capacidades locais…")
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { inspection = null }) { Text("Fechar") } })
         }
         Text("Selecione e baixe no Scrib um modelo para português, como Whisper multilíngue ou Parakeet TDT 0.6B V3 quando disponível.")
         OutlinedTextField(timeout, { timeout = it }, label = { Text("Minutos sem resposta (1 a 120)") },
