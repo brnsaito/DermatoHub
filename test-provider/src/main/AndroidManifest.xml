@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Dermato Hub — serviço fake de teste">
+        <service android:name="br.com.saitovet.dermatohub.transcription.FakeOpenTranscribeService"
+            android:exported="true" android:process=":fake_transcriber">
+            <intent-filter>
+                <action android:name="org.opentranscribe.api.ITranscriptionService" />
+            </intent-filter>
+        </service>
+        <service android:name="br.com.saitovet.dermatohub.transcription.LegacyFakeOpenTranscribeService"
+            android:exported="true" android:process=":fake_transcriber" />
+    </application>
+</manifest>
