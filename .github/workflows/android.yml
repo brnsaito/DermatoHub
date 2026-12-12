@@ -14,6 +14,11 @@ on:
   pull_request:
     paths: *android_paths
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Anexar o APK validado ao rascunho v0.1.0-alpha.1
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +34,6 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - uses: android-actions/setup-android@v3
       - name: Instalar SDK 35
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Compilar APKs e executar testes unitários
@@ -56,3 +60,40 @@ jobs:
           path: |
             app/build/test-results/testDebugUnitTest/
             app/build/outputs/androidTest-results/connected/
+
+      - name: Preservar APK para a pré-release
+        if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpha-installable
+          if-no-files-found: error
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+  attach:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: alpha-installable
+      - name: Verificar e anexar APK ao rascunho
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=v0.1.0-alpha.1
+          apk=DermatoHub-$tag-debug.apk
+          sdk_tools="$ANDROID_HOME/build-tools/35.0.0"
+          sdkmanager 'build-tools;35.0.0'
+          mv app-debug.apk "$apk"
+          "$sdk_tools/apksigner" verify "$apk"
+          "$sdk_tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "versionName='0.1.0-alpha.1'" badging.txt
+          "$sdk_tools/aapt" dump permissions "$apk" > permissions.txt
+          if grep -F 'android.permission.INTERNET' permissions.txt; then exit 1; fi
+          test "$(gh release view "$tag" --json isDraft,isPrerelease,targetCommitish --jq 'select(.isDraft and .isPrerelease) | .targetCommitish')" = "$GITHUB_SHA"
+          gh release upload "$tag" "$apk#APK Android para validação física"
+          sha256sum "$apk"
